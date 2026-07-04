@@ -1,0 +1,71 @@
+# yaml-language-server: $schema=https://dv-flow.github.io/flow.dv.schema.json
+fragment:
+  # Unnamed fragment (see src/flow.yaml) -- tasks live under the package, e.g.
+  # fw.proto.gpio.fv.
+  tasks:
+  # The kit's synthesizable cores + the protocol checker -- the only RTL the proof
+  # needs. The bundled yosys cannot read SV structs/packages, so the cores + harness
+  # are flattened to plain Verilog by sv2v (with -DFORMAL so the property block is
+  # included) before SymbiYosys reads them.
+  - name: cores
+    uses: std.FileSet
+    with:
+      type: systemVerilogSource
+      base: ${{ rootdir }}/src
+      incdirs:
+      - .
+      include:
+      - gpio_initiator_xtor_core.sv
+      - gpio_target_xtor_core.sv
+      - gpio_proto_checker.sv
+
+  # The back-to-back harness source. Listed as a FileSet so edits to it (and to the
+  # cores) invalidate the sv2v step's cache and force a re-convert.
+  - name: fv-src
+    uses: std.FileSet
+    with:
+      type: systemVerilogSource
+      base: ${{ rootdir }}/tests/formal
+      include:
+      - gpio_proto_fv.sv
+
+  # sv2v conversion step: cores + harness -> one yosys-readable .v. Emits a
+  # verilogSource FileSet (via dfm-out) that formal.sby.BMC consumes.
+  - name: sv2v
+    needs: [cores, fv-src]
+    # Always re-convert: a stale conversion silently yields a vacuous/wrong proof.
+    uptodate: false
+    shell: bash
+    run: |
+      set -e
+      OUT="$TASK_RUNDIR/gpio_proto_fv.v"
+      # --exclude=Assert is REQUIRED: without it sv2v silently STRIPS every immediate
+      # assert/assume/cover, leaving a vacuous (always-passing) proof. -I src: the
+      # cores `include "gpio_xtor_macros.svh".
+      sv2v --exclude=Assert -DFORMAL \
+        -I "${{ rootdir }}/src" \
+        "${{ rootdir }}/src/gpio_initiator_xtor_core.sv" \
+        "${{ rootdir }}/src/gpio_target_xtor_core.sv" \
+        "${{ rootdir }}/src/gpio_proto_checker.sv" \
+        "${{ rootdir }}/tests/formal/gpio_proto_fv.sv" > "$OUT"
+      dfm-out fileset --filetype verilogSource --basedir "$TASK_RUNDIR" gpio_proto_fv.v
+
+  # SymbiYosys BMC proof. depth 20 lets a driven value propagate through the
+  # initiator register onto the bundle, be sampled + change-detected, and the event
+  # be delivered (~4-5 cycles), with margin for the covers.
+  - root: fv
+    uses: formal.sby.BMC
+    needs: [sv2v]
+    with:
+      top: gpio_proto_fv
+      depth: 20
+
+  # Cover (reachability / non-vacuity): proves every cover() statement (checker
+  # rise/fall covers + harness rise/fall/masked-event covers) is reachable -- so the
+  # BMC pass above is not vacuous.
+  - root: fv-cover
+    uses: formal.sby.Cover
+    needs: [sv2v]
+    with:
+      top: gpio_proto_fv
+      depth: 20

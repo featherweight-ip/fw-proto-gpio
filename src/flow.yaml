@@ -1,0 +1,71 @@
+# yaml-language-server: $schema=https://dv-flow.github.io/flow.dv.schema.json
+fragment:
+  # No fragment name: its tasks live directly under the package (fw.proto.gpio.files).
+  tasks:
+  # The protocol kit itself: the class-layer package + the transactor SV
+  # interfaces/modules (which cannot live in a package). incdir '.' picks up the
+  # .svh includes (API classes, bridges, struct macros).
+  - export: files
+    uses: std.FileSet
+    with:
+      type: systemVerilogSource
+      include:
+      - fw_proto_gpio_pkg.sv
+      - gpio_proto_checker.sv
+      - gpio_initiator_xtor_if.sv
+      - gpio_initiator_xtor_core.sv
+      - gpio_initiator_xtor.sv
+      - gpio_target_xtor_if.sv
+      - gpio_target_xtor_core.sv
+      - gpio_target_xtor.sv
+      - gpio_monitor_xtor_if.sv
+      - gpio_monitor_xtor_core.sv
+      - gpio_monitor_xtor.sv
+      incdirs:
+      - .
+
+  # ----------------------------------------------------------------------
+  # Protocol checker, exported on its own. gpio_proto_checker is a self-contained
+  # passive module (bare line + reset ports, no package/class-layer dependency), so
+  # methodology-independent consumers (a sim bind, real RTL, a formal harness) can
+  # pull in JUST the invariants without the full kit.
+  # ----------------------------------------------------------------------
+  - export: checker
+    uses: std.FileSet
+    with:
+      type: systemVerilogSource
+      include:
+      - gpio_proto_checker.sv
+      incdirs:
+      - .
+
+  # ----------------------------------------------------------------------
+  # Transactor-only exports (no class layer) for methodology-independent consumers
+  # (e.g. the fwvip-gpio UVM VIP, pure-Verilog, formal). gpio_xtor_macros.svh is
+  # picked up via incdir '.'.
+  # ----------------------------------------------------------------------
+  - export: xtor-core
+    uses: std.FileSet
+    with:
+      type: systemVerilogSource
+      include:
+      - gpio_initiator_xtor_core.sv
+      - gpio_target_xtor_core.sv
+      - gpio_monitor_xtor_core.sv
+      incdirs:
+      - .
+
+  - export: xtor-sv
+    uses: std.FileSet
+    needs: [xtor-core]
+    with:
+      type: systemVerilogSource
+      include:
+      - gpio_initiator_xtor_if.sv
+      - gpio_target_xtor_if.sv
+      - gpio_monitor_xtor_if.sv
+      - gpio_initiator_xtor.sv
+      - gpio_target_xtor.sv
+      - gpio_monitor_xtor.sv
+      incdirs:
+      - .

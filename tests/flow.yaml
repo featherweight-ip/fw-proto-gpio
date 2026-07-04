@@ -1,0 +1,29 @@
+# yaml-language-server: $schema=https://dv-flow.github.io/flow.dv.schema.json
+fragment:
+  # Unnamed fragment (see src/flow.yaml) -- tasks live under the package, e.g.
+  # fw.proto.gpio.gpio-proto.
+  tasks:
+  # REQUIRED back-to-back simulation test: drives the full kit stack (initiator ->
+  # bundle -> target + monitor) and checks the observed change-event streams,
+  # including watch-mask filtering.
+  - name: gpio-proto-tb
+    uses: std.FileSet
+    with:
+      type: systemVerilogSource
+      include:
+      - gpio_proto_tb.sv
+      incdirs:
+      - .
+
+  - name: gpio-proto-img
+    uses: hdlsim.vlt.SimImage
+    needs: [files, gpio-proto-tb]
+    with:
+      top: [gpio_proto_tb]
+      # exercise the protocol checker's concurrent-SVA layer in sim too
+      defines:
+      - GPIO_PROTO_SVA
+
+  - root: gpio-proto
+    uses: hdlsim.vlt.SimRun
+    needs: [gpio-proto-img]
